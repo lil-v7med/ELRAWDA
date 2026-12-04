@@ -58,6 +58,12 @@ export async function login(email: string, password: string): Promise<ServiceRes
       return { success: false, error: 'No active session returned.' };
     }
 
+    // DEBUG: Log session details before profile fetch
+    console.log('[AUTH DEBUG] Session exists:', !!session);
+    console.log('[AUTH DEBUG] session.user.id:', session.user.id);
+    console.log('[AUTH DEBUG] session.user.email:', session.user.email);
+    console.log('[AUTH DEBUG] access_token exists:', !!session.access_token);
+
     // Fetch the user's profile
     const { data: profile, error: profileErr } = await supabase
       .from('profiles')
@@ -65,9 +71,20 @@ export async function login(email: string, password: string): Promise<ServiceRes
       .eq('id', session.user.id)
       .single();
 
+    // DEBUG: Log profile query result
+    console.log('[AUTH DEBUG] Profile query result:', { profile, profileErr });
+
     if (profileErr) {
+      console.error('[AUTH DEBUG] === PROFILE FETCH ERROR ===');
+      console.error('[AUTH DEBUG] Error object:', JSON.stringify(profileErr, null, 2));
+      console.error('[AUTH DEBUG] Error code:', profileErr.code);
+      console.error('[AUTH DEBUG] Error message:', profileErr.message);
+      console.error('[AUTH DEBUG] Error details:', (profileErr as any).details);
+      console.error('[AUTH DEBUG] Error hint:', (profileErr as any).hint);
+      console.error('[AUTH DEBUG] User UUID used:', session.user.id);
+      console.error('[AUTH DEBUG] ========================');
       logger.log('db', `Failed to load profile for user UUID ${session.user.id}: ${profileErr.message}`, profileErr);
-      return { success: false, error: 'Failed to fetch user profile.' };
+      return { success: false, error: `Profile fetch failed: ${profileErr.message} (code: ${profileErr.code})` };
     }
 
     return {
@@ -106,8 +123,17 @@ export async function logout(): Promise<ServiceResponse> {
 export async function getMe(): Promise<ServiceResponse<{ user: any }>> {
   try {
     const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
+
+    // DEBUG: Log session state for getMe
+    console.log('[AUTH DEBUG getMe] Session exists:', !!session);
+    console.log('[AUTH DEBUG getMe] Session error:', sessionErr);
+    if (session) {
+      console.log('[AUTH DEBUG getMe] session.user.id:', session.user.id);
+    }
+
     if (sessionErr || !session) {
-      return { success: false, error: 'No active session.' };
+      console.warn('[AUTH DEBUG getMe] No active session.', { sessionErr, hasSession: !!session });
+      return { success: false, error: sessionErr ? `Session error: ${sessionErr.message}` : 'No active session.' };
     }
 
     const { data: profile, error: profileErr } = await supabase
@@ -116,8 +142,24 @@ export async function getMe(): Promise<ServiceResponse<{ user: any }>> {
       .eq('id', session.user.id)
       .single();
 
-    if (profileErr || !profile) {
-      return { success: false, error: 'User profile not found.' };
+    // DEBUG: Log profile query result for getMe
+    console.log('[AUTH DEBUG getMe] Profile query result:', { profile, profileErr });
+
+    if (profileErr) {
+      console.error('[AUTH DEBUG getMe] === PROFILE FETCH ERROR ===');
+      console.error('[AUTH DEBUG getMe] Error object:', JSON.stringify(profileErr, null, 2));
+      console.error('[AUTH DEBUG getMe] Error code:', profileErr.code);
+      console.error('[AUTH DEBUG getMe] Error message:', profileErr.message);
+      console.error('[AUTH DEBUG getMe] Error details:', (profileErr as any).details);
+      console.error('[AUTH DEBUG getMe] Error hint:', (profileErr as any).hint);
+      console.error('[AUTH DEBUG getMe] User UUID used:', session.user.id);
+      console.error('[AUTH DEBUG getMe] ========================');
+      return { success: false, error: `Profile error: ${profileErr.message} (code: ${profileErr.code})` };
+    }
+
+    if (!profile) {
+      console.warn('[AUTH DEBUG getMe] Profile query returned null for user:', session.user.id);
+      return { success: false, error: 'Profile row is null despite no error.' };
     }
 
     return {
@@ -125,6 +167,7 @@ export async function getMe(): Promise<ServiceResponse<{ user: any }>> {
       data: { user: profile }
     };
   } catch (err: any) {
+    console.error('[AUTH DEBUG getMe] Uncaught exception:', err);
     return { success: false, error: err.message };
   }
 }
